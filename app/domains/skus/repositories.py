@@ -232,15 +232,18 @@ class SkuRepository:
         sin_codigo_barras: bool | None = None,
         en_rebaja: bool | None = None,
         ids: list[UUID] | None = None,
-    ) -> tuple[list[tuple[Sku, UUID, str, UUID, str, str, str]], int]:
+    ) -> tuple[list[tuple[Sku, UUID, str, UUID, str, str, str, bool]], int]:
         """
         SKUs activos de colores y productos activos, con el producto, el color y
-        la talla de cada uno. Ordenados por producto, color y orden de talla.
+        la talla de cada uno, y si su producto es bajo_pedido. Ordenados por
+        producto, color y orden de talla.
 
         codigo_barras busca la coincidencia exacta; nombre, coincidencias
         parciales en el nombre del producto sin distinguir mayúsculas.
         en_rebaja usa today para decidir si la rebaja sigue vigente.
         ids limita el resultado a esos SKUs.
+        bajo_minimo nunca incluye los de productos bajo_pedido: no controlan
+        stock, así que no hay nada que reponer.
         """
         filters = [
             Sku.is_deleted.is_(False),
@@ -264,7 +267,11 @@ class SkuRepository:
         if bajo_minimo is not None:
             cantidad = Sku.stock["cantidad"].as_integer()
             minimo = Sku.stock["minimo"].as_integer()
-            filters.append(cantidad <= minimo if bajo_minimo else cantidad > minimo)
+            filters.append(
+                and_(Producto.bajo_pedido.is_(False), cantidad <= minimo)
+                if bajo_minimo
+                else or_(Producto.bajo_pedido.is_(True), cantidad > minimo)
+            )
         if sin_codigo_barras is not None:
             filters.append(
                 Sku.codigo_barras.is_(None) if sin_codigo_barras else Sku.codigo_barras.is_not(None)
@@ -302,6 +309,7 @@ class SkuRepository:
                     Color.nombre,
                     Color.codigo_hex,
                     Talla.etiqueta,
+                    Producto.bajo_pedido,
                 )
             )
             .order_by(Producto.nombre, Producto.id, Color.nombre, Talla.created_at, Sku.id)

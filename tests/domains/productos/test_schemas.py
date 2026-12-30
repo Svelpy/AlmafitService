@@ -39,7 +39,7 @@ def test_producto_rechaza_texto_opcional_vacio(descripcion: str) -> None:
         ProductoCreate(seccion_id=uuid4(), nombre="Camisa", descripcion=descripcion)
 
 
-@pytest.mark.parametrize("field", ["seccion_id", "nombre", "is_visible"])
+@pytest.mark.parametrize("field", ["seccion_id", "nombre", "is_visible", "bajo_pedido"])
 def test_producto_update_rechaza_null_en_campos_no_nullable(field: str) -> None:
     with pytest.raises(ValidationError):
         ProductoUpdate.model_validate({field: None})
@@ -120,3 +120,15 @@ def test_producto_update_categorias_quita_duplicados_y_rechaza_null() -> None:
     assert ProductoUpdate.model_validate({"categoria_ids": []}).categoria_ids == []
     with pytest.raises(ValidationError):
         ProductoUpdate.model_validate({"categoria_ids": None})
+
+
+def test_bajo_pedido_es_true_si_no_se_envia_y_no_acepta_null() -> None:
+    assert ProductoCreate(seccion_id=uuid4(), nombre="Kéfir").bajo_pedido is True
+    assert ProductoCreate(seccion_id=uuid4(), nombre="Granola", bajo_pedido=False).bajo_pedido is False
+    with pytest.raises(ValidationError):
+        ProductoCreate.model_validate({"seccion_id": str(uuid4()), "nombre": "Kéfir", "bajo_pedido": None})
+
+
+def test_update_solo_cambia_bajo_pedido_si_se_envia() -> None:
+    assert ProductoUpdate(nombre="Kéfir").model_dump(exclude_unset=True) == {"nombre": "Kéfir"}
+    assert ProductoUpdate(bajo_pedido=False).model_dump(exclude_unset=True) == {"bajo_pedido": False}

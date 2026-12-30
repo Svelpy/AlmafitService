@@ -255,3 +255,17 @@ def test_detail_desde_dict_calcula_metodos_pago_de_sus_pagos() -> None:
     del example["metodos_pago"]
 
     assert VentaDetail.model_validate(example).metodos_pago == [MetodoPago.QR, MetodoPago.EFECTIVO]
+
+
+@pytest.mark.parametrize("schema", [VentaCreate, VentaItemsUpdate])
+def test_fecha_entrega_es_opcional_y_acepta_null(schema: type) -> None:
+    assert "fecha_entrega" not in schema.model_validate({"items": [_item()]}).model_fields_set
+    assert schema.model_validate({"items": [_item()], "fecha_entrega": None}).fecha_entrega is None
+    data = schema.model_validate({"items": [_item()], "fecha_entrega": "2026-12-31"})
+    assert data.fecha_entrega.isoformat() == "2026-12-31"
+
+
+@pytest.mark.parametrize("valor", ["mañana", "31/12/2026", "", 20261231, True])
+def test_fecha_entrega_rechaza_formatos_invalidos(valor: object) -> None:
+    with pytest.raises(ValidationError):
+        VentaCreate.model_validate({"items": [_item()], "fecha_entrega": valor})

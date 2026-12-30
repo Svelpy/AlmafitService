@@ -159,6 +159,7 @@ def test_inventario_pasa_filtros_y_no_choca_con_get_por_id(
         color_nombre="Azul",
         color_codigo_hex="#1E3A8A",
         talla_etiqueta="M",
+        bajo_pedido=True,
     )
     page = PaginatedResponse(total=1, page=1, per_page=20, total_pages=1, data=[item])
 
@@ -174,6 +175,7 @@ def test_inventario_pasa_filtros_y_no_choca_con_get_por_id(
     assert response.status_code == 200
     body = response.json()["data"][0]
     assert body["precio_vigente"] == 19.95
+    assert body["bajo_pedido"] is True
     assert (body["producto_nombre"], body["color_nombre"], body["talla_etiqueta"]) == (
         "Camisa Oxford", "Azul", "M",
     )

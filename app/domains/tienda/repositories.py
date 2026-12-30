@@ -131,7 +131,8 @@ class TiendaRepository:
         categoria_ids: el producto debe estar asignado a alguna de ellas.
         Los filtros de SKU (color, talla, disponibilidad, rebaja y precio) se
         cumplen en un mismo SKU público: "negro en talla M con stock" exige que
-        exista ese SKU, no un negro y una M por separado.
+        exista ese SKU, no un negro y una M por separado. Los SKUs de un producto
+        bajo_pedido siempre están disponibles.
         """
         filters = self._producto_filters(seccion_id=seccion_id, categoria_ids=categoria_ids, q=q)
 
@@ -145,7 +146,11 @@ class TiendaRepository:
             sku_filters.append(Sku.talla_id.in_(talla_ids))
         if disponible is not None:
             cantidad = Sku.stock["cantidad"].as_integer()
-            sku_filters.append(cantidad > 0 if disponible else cantidad <= 0)
+            sku_filters.append(
+                or_(Producto.bajo_pedido.is_(True), cantidad > 0)
+                if disponible
+                else and_(Producto.bajo_pedido.is_(False), cantidad <= 0)
+            )
         if en_rebaja is not None:
             vigente = rebaja_vigente(today)
             sku_filters.append(vigente if en_rebaja else ~vigente)

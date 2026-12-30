@@ -9,7 +9,7 @@ fiado: una venta PENDIENTE no tiene pagos, y todos sus pagos se envían juntos
 al cobrarla (al crearla o al confirmarla) y cubren exactamente su total.
 """
 
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
@@ -21,6 +21,7 @@ from app.shared.enums import CanalVenta, EstadoVenta, MetodoPago
 from app.shared.schemas.pagination import PaginatedResponse
 from app.shared.services.validators import (
     validator_boolean,
+    validator_date,
     validator_non_empty_text,
     validator_non_negative_money,
     validator_phone,
@@ -50,6 +51,12 @@ def _validate_optional_phone(value: object) -> str | None:
     return validator_phone(value)
 
 
+def _validate_optional_date(value: object) -> date | None:
+    if value is None:
+        return None
+    return validator_date(value)
+
+
 def _validate_pagos_not_null(value: object) -> object:
     if value is None:
         raise ValueError("Los pagos no pueden ser null; usa [] si no hay pagos.")
@@ -67,6 +74,7 @@ class VentaCreate(BaseModel):
     Entrada de POST /ventas/. Crea la venta con todos sus ítems. canal es
     PAGINA_WEB por defecto, como un pedido del catálogo público; las demás
     ventas deben enviar su canal. Subtotal y total los calcula el service.
+    fecha_entrega es opcional: el día acordado para entregar el pedido.
 
     El estado no se envía: lo deciden los pagos. Sin pagos la venta queda
     PENDIENTE, como un pedido que aún no se cobra; con pagos, que pueden ser
@@ -79,6 +87,7 @@ class VentaCreate(BaseModel):
     cliente_telefono: str | None = Field(default=None, min_length=6, max_length=20)
     descuento: Decimal = Field(default=Decimal("0"), max_digits=12, decimal_places=2)
     nota: str | None = Field(default=None, min_length=1)
+    fecha_entrega: date | None = Field(default=None)
     items: list[VentaItemCreate] = Field(..., min_length=1, max_length=MAX_ITEMS_POR_VENTA)
     pagos: list[VentaPagoDetailCreate] = Field(default_factory=list, max_length=MAX_PAGOS_POR_VENTA)
 
@@ -98,6 +107,11 @@ class VentaCreate(BaseModel):
     @classmethod
     def validate_cliente_telefono(cls, value: object) -> str | None:
         return _validate_optional_phone(value)
+
+    @field_validator("fecha_entrega", mode="before")
+    @classmethod
+    def validate_fecha_entrega(cls, value: object) -> date | None:
+        return _validate_optional_date(value)
 
     @field_validator("descuento", mode="before")
     @classmethod
@@ -130,6 +144,7 @@ class VentaCreate(BaseModel):
                 "cliente_telefono": "+59171234567",
                 "descuento": 4.8,
                 "nota": "Recoge en tienda el sábado.",
+                "fecha_entrega": "2026-11-08",
                 "items": [VentaItemCreate.model_config["json_schema_extra"]["example"]],
                 "pagos": [],
             }
@@ -143,8 +158,8 @@ class VentaItemsUpdate(BaseModel):
 
     items reemplaza la lista completa: los SKUs que siguen se actualizan, los
     que faltan se eliminan y los nuevos se crean. Los datos de la venta que se
-    omiten no cambian; referencia, cliente_telefono y nota aceptan null para
-    quitarlos. Subtotal y total se recalculan.
+    omiten no cambian; referencia, cliente_telefono, nota y fecha_entrega aceptan
+    null para quitarlos. Subtotal y total se recalculan.
 
     recalcular_precios, igual que al confirmar: por defecto (false) los ítems que
     ya estaban conservan el precio y los nombres con que se ofrecieron y solo
@@ -157,6 +172,7 @@ class VentaItemsUpdate(BaseModel):
     cliente_telefono: str | None = Field(default=None, min_length=6, max_length=20)
     descuento: Decimal | None = Field(default=None, max_digits=12, decimal_places=2)
     nota: str | None = Field(default=None, min_length=1)
+    fecha_entrega: date | None = Field(default=None)
     items: list[VentaItemCreate] = Field(..., min_length=1, max_length=MAX_ITEMS_POR_VENTA)
     recalcular_precios: bool = Field(default=False)
 
@@ -176,6 +192,11 @@ class VentaItemsUpdate(BaseModel):
     @classmethod
     def validate_cliente_telefono(cls, value: object) -> str | None:
         return _validate_optional_phone(value)
+
+    @field_validator("fecha_entrega", mode="before")
+    @classmethod
+    def validate_fecha_entrega(cls, value: object) -> date | None:
+        return _validate_optional_date(value)
 
     @field_validator("descuento", mode="before")
     @classmethod
@@ -210,6 +231,7 @@ class VentaItemsUpdate(BaseModel):
                 "cliente_telefono": "+59171234567",
                 "descuento": 0,
                 "nota": "Cambió la talla a M.",
+                "fecha_entrega": "2026-11-08",
                 "items": [VentaItemCreate.model_config["json_schema_extra"]["example"]],
                 "recalcular_precios": False,
             }
@@ -305,6 +327,7 @@ class VentaResponse(BaseModel):
     total_pagado: Decimal
     metodos_pago: list[MetodoPago]
     nota: str | None
+    fecha_entrega: date | None
     confirmada_at: datetime | None
     cancelada_at: datetime | None
     created_at: datetime
@@ -341,6 +364,7 @@ class VentaResponse(BaseModel):
                 "total_pagado": 80,
                 "metodos_pago": ["QR", "EFECTIVO"],
                 "nota": "Recoge en tienda el sábado.",
+                "fecha_entrega": "2026-11-08",
                 "confirmada_at": "2026-11-07T15:00:00Z",
                 "cancelada_at": "2026-11-08T10:00:00Z",
                 "created_at": "2026-11-07T14:30:00Z",
@@ -463,6 +487,7 @@ class VentaDetail(VentaResponse):
                         "color_nombre": "Beige",
                         "talla_etiqueta": "42",
                         "codigo_barras": "8412345678912",
+                        "bajo_pedido": False,
                     },
                 ],
                 "pagos": [

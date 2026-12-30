@@ -52,6 +52,8 @@ class VentaService:
     - El stock se descuenta al confirmar (o al crear la venta ya confirmada) y
       se devuelve al anular una venta confirmada, siempre con movimientos del
       kardex. Al confirmar, cada ítem copia el costo promedio de su SKU.
+    - Un producto bajo_pedido se vende sin validar ni mover stock; su ítem copia
+      igual el costo. Al anular solo se devuelve lo que la venta descontó.
     - Sin anticipos ni fiado: una venta PENDIENTE no tiene pagos, y los pagos
       se registran todos juntos al cobrarla (al crearla o al confirmarla),
       cubriendo exactamente el total. Un pago no se anula: anular una venta
@@ -305,6 +307,7 @@ class VentaService:
             "color_nombre": sku_venta.color_nombre,
             "talla_etiqueta": sku_venta.talla_etiqueta,
             "codigo_barras": sku.codigo_barras,
+            "bajo_pedido": sku_venta.bajo_pedido,
         }
 
     @classmethod
@@ -406,11 +409,14 @@ class VentaService:
         """
         Descuenta el stock de todos los SKUs, o de ninguno si alguno no alcanza.
         Cada salida queda en el kardex como un movimiento VENTA, y el ítem
-        guarda el costo promedio del SKU en ese momento.
+        guarda el costo promedio del SKU en ese momento. Los productos bajo
+        pedido no validan ni mueven stock: su ítem solo guarda el costo.
         """
         faltantes = []
         for item in items:
             sku_venta = skus[item.sku_id]
+            if sku_venta.bajo_pedido:
+                continue
             disponible = int(sku_venta.sku.stock.get("cantidad", 0))
             if disponible < item.cantidad:
                 faltantes.append(
@@ -421,9 +427,15 @@ class VentaService:
             raise cls._conflict(f"Stock insuficiente: {'; '.join(faltantes)}.", "items")
 
         for item in items:
+            sku_venta = skus[item.sku_id]
+            # El producto pudo cambiar mientras la venta estaba pendiente.
+            item.bajo_pedido = sku_venta.bajo_pedido
+            if sku_venta.bajo_pedido:
+                item.costo_unitario = Decimal(sku_venta.sku.costo)
+                continue
             movimiento = MovimientoInventarioService.registrar(
                 db_session,
-                skus[item.sku_id].sku,
+                sku_venta.sku,
                 TipoMovimiento.VENTA,
                 -item.cantidad,
                 actor_id,
@@ -439,17 +451,20 @@ class VentaService:
         venta: Venta,
         items: Sequence[VentaItem],
         skus: dict[UUID, SkuParaVenta],
+        descontados: set[UUID],
         actor_id: UUID,
         now: datetime,
     ) -> None:
         """
         Devuelve el stock de una venta anulada a los SKUs que siguen activos
         (los eliminados se omiten), con un movimiento ANULACION al costo con
-        que salió cada ítem.
+        que salió cada ítem. descontados son los SKUs cuyo stock descontó la
+        venta: los demás se vendieron bajo pedido y no hay nada que devolver,
+        aunque su producto haya dejado de ser bajo pedido (y al revés).
         """
         for item in items:
             sku_venta = skus.get(item.sku_id)
-            if sku_venta is None:
+            if sku_venta is None or item.sku_id not in descontados:
                 continue
             MovimientoInventarioService.registrar(
                 db_session,
@@ -563,6 +578,8 @@ class VentaService:
                     valores = cls._valores_item(item_data, skus[item_data.sku_id], today)
                 else:
                     valores = cls._valores_ofrecidos(item_data, existente)
+                    # No es parte de lo ofrecido: sigue siempre al producto.
+                    valores["bajo_pedido"] = skus[item_data.sku_id].bajo_pedido
                 cls._actualizar_item(existente, valores, actor, now)
             subtotales.append(valores["subtotal"])
 
@@ -671,7 +688,7 @@ class VentaService:
     ) -> Venta:
         """
         Cancela una venta. Una PENDIENTE no tiene pagos ni movió stock. Anular
-        una CONFIRMADA devuelve su stock y todos sus pagos (total_pagado queda
+        una CONFIRMADA devuelve el stock que descontó y todos sus pagos (total_pagado queda
         como lo devuelto) y exige además la acción DELETE de ventas. No
         recalcula nada. CANCELADA es definitiva.
         """
@@ -691,7 +708,8 @@ class VentaService:
                 [item.sku_id for item in venta.items],
                 for_update=True,
             )
-            cls._devolver_stock(db_session, venta, venta.items, skus, actor.id, now)
+            descontados = await MovimientoInventarioService.skus_descontados(db_session, venta.id)
+            cls._devolver_stock(db_session, venta, venta.items, skus, descontados, actor.id, now)
 
         estado_anterior = venta.estado
         venta.estado = EstadoVenta.CANCELADA

@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.domains.ajustes_inventario.repositories import AjusteInventarioRepository
 from app.domains.movimientos_inventario.repositories import MovimientoInventarioRepository
@@ -363,3 +364,35 @@ async def test_create_sin_stock_no_registra_movimiento() -> None:
     assert (sku.stock["cantidad"], sku.stock["minimo"], sku.costo) == (0, 1, Decimal("12.50"))
 
 
+@pytest.mark.parametrize("bajo_pedido", [True, False])
+@pytest.mark.asyncio
+async def test_inventario_informa_si_el_producto_es_bajo_pedido(bajo_pedido: bool) -> None:
+    sku = Sku(
+        producto_color_id=uuid4(),
+        talla_id=uuid4(),
+        precio={"normal": 20, "rebajado": None, "rebaja_hasta": None},
+    )
+    row = (sku, uuid4(), "Kéfir", uuid4(), "Frutilla", "#FF0000", "1 L", bajo_pedido)
+
+    with patch.object(SkuRepository, "list_inventario", new=AsyncMock(return_value=([row], 1))):
+        page = await SkuService.list_inventario(_session(), MagicMock(TIMEZONE_OFFSET_HOURS=-4))
+
+    assert page.data[0].bajo_pedido is bajo_pedido
+    assert page.data[0].talla_etiqueta == "1 L"
+
+
+@pytest.mark.parametrize(
+    ("bajo_minimo", "condicion"),
+    [(True, "productos.bajo_pedido IS false AND"), (False, "productos.bajo_pedido IS true OR")],
+)
+@pytest.mark.asyncio
+async def test_bajo_minimo_no_incluye_productos_bajo_pedido(bajo_minimo: bool, condicion: str) -> None:
+    session = MagicMock()
+    session.execute = AsyncMock(return_value=MagicMock(scalar_one=lambda: 0, all=lambda: []))
+
+    await SkuRepository(session).list_inventario(
+        offset=0, limit=20, today=date(2026, 11, 4), bajo_minimo=bajo_minimo
+    )
+
+    for call in session.execute.await_args_list:
+        assert condicion in str(call.args[0].compile(dialect=postgresql.dialect()))

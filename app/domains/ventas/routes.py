@@ -52,8 +52,9 @@ def _error_responses(*status_codes: int) -> dict[int, dict[str, object]]:
         "PENDIENTE (pedido sin cobrar, no toca el stock); con pagos, que pueden "
         "ser mixtos, queda CONFIRMADA y descuenta el stock en la misma petición, "
         "por ejemplo en una venta de mostrador. Los pagos deben sumar exactamente "
-        "el total: no hay anticipos. 409 si no hay stock suficiente o si los "
-        "pagos no suman el total."
+        "el total: no hay anticipos. Los productos bajo_pedido no validan ni "
+        "descuentan stock. 409 si no hay stock suficiente o si los pagos no "
+        "suman el total."
     ),
     responses=_error_responses(401, 403, 409, 422, 500),
 )
@@ -165,8 +166,8 @@ async def get_venta_audit(
         "cambian su cantidad y su descuento; los nuevos entran con el precio del "
         "día. Con recalcular_precios=true todos los ítems toman los precios y "
         "nombres del día (422 si un descuento ya no cabe). Los totales siempre se "
-        "recalculan. canal, descuento, referencia, cliente_telefono y nota solo cambian si se "
-        "envían. Un SKU eliminado del catálogo responde 422 hasta quitarlo."
+        "recalculan. canal, descuento, referencia, cliente_telefono, nota y "
+        "fecha_entrega solo cambian si se envían. Un SKU eliminado del catálogo responde 422 hasta quitarlo."
         + SCOPE_DESCRIPTION
     ),
     responses=_error_responses(401, 403, 404, 409, 422, 500),
@@ -195,8 +196,9 @@ async def replace_venta_items(
         "tal como se ofreció. Con recalcular_precios: true antes la actualiza con "
         "los precios y nombres del día (conserva cantidades y descuentos), y los "
         "pagos deben sumar el total nuevo; 422 si un descuento ya no cabe en el "
-        "precio nuevo. 409 si la venta no está pendiente, si no alcanza el stock "
-        "o si algún SKU fue eliminado." + SCOPE_DESCRIPTION
+        "precio nuevo. Los productos bajo_pedido no validan ni descuentan stock. "
+        "409 si la venta no está pendiente, si no alcanza el stock o si algún SKU "
+        "fue eliminado." + SCOPE_DESCRIPTION
     ),
     responses=_error_responses(401, 403, 404, 409, 422, 500),
 )
@@ -219,7 +221,7 @@ async def confirmar_venta(
     summary="Cancelar venta",
     description=(
         "Anula la venta y fija cancelada_at. Una pendiente no tiene pagos ni "
-        "movió stock. Si estaba confirmada, devuelve el stock y todos sus pagos "
+        "movió stock. Si estaba confirmada, devuelve el stock que descontó y todos sus pagos "
         "(total_pagado queda como lo devuelto), y exige permiso para anular "
         "ventas cobradas: un CAJERO solo cancela pendientes (403). 409 si ya "
         "estaba cancelada; una venta cancelada no cambia más." + SCOPE_DESCRIPTION

@@ -216,7 +216,7 @@ async def test_list_rechaza_rango_invertido() -> None:
 async def test_list_costos_valoriza_el_stock() -> None:
     sku = _sku(cantidad=12, costo="12.50")
     producto_id = uuid4()
-    row = (sku, producto_id, "Camisa Oxford", uuid4(), "Azul marino", "#1E3A8A", "M")
+    row = (sku, producto_id, "Camisa Oxford", uuid4(), "Azul marino", "#1E3A8A", "M", False)
 
     with patch.object(SkuRepository, "list_inventario", new=AsyncMock(return_value=([row], 1))) as inventario:
         page = await MovimientoInventarioService.list_costos(MagicMock(), nombre="camisa")

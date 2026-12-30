@@ -23,6 +23,10 @@ class Producto(BaseModel, table=True):
     cuidados: str | None = Field(default=None, sa_type=Text, nullable=True)
     composicion: str | None = Field(default=None, sa_type=Text, nullable=True)
     is_visible: bool = Field(default=True, nullable=False)
+    # Se prepara al recibir el pedido: sus SKUs se venden sin validar ni descontar
+    # stock, y la tienda los muestra siempre disponibles. Es lo habitual en este
+    # negocio; con False, el producto controla stock.
+    bajo_pedido: bool = Field(default=True, nullable=False)
 
     seccion: Seccion = Relationship(sa_relationship_kwargs={"lazy": "raise"})
     colores: list[ProductoColor] = Relationship(

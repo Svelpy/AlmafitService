@@ -1,7 +1,7 @@
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import BigInteger, CheckConstraint, Column, DateTime, Identity, Index, Numeric, Text
+from sqlalchemy import BigInteger, CheckConstraint, Column, Date, DateTime, Identity, Index, Numeric, Text
 from sqlalchemy import Enum as SQLAlchemyEnum
 from sqlmodel import Field, Relationship
 
@@ -57,6 +57,8 @@ class Venta(BaseModel, table=True):
     # se conserva como lo que se devolvió, porque la cancelación devuelve todos los pagos.
     total_pagado: Decimal = Field(default=Decimal("0"), sa_type=Numeric(12, 2), nullable=False)
     nota: str | None = Field(default=None, sa_type=Text, nullable=True)
+    # Día acordado para entregar el pedido, en la fecha de la tienda; null si no se acordó.
+    fecha_entrega: date | None = Field(default=None, sa_type=Date, nullable=True)
     confirmada_at: datetime | None = Field(default=None,sa_type=DateTime(timezone=True),nullable=True)
     cancelada_at: datetime | None = Field(default=None,sa_type=DateTime(timezone=True),nullable=True)
 

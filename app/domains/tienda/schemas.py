@@ -289,7 +289,12 @@ class TiendaProductoBase(BaseModel):
     precio_normal_desde: Decimal
     precio_normal_hasta: Decimal
     en_rebaja: bool = Field(description="true si alguna talla visible está en rebaja hoy.")
-    agotado: bool = Field(description="true si ninguna talla visible tiene stock.")
+    agotado: bool = Field(
+        description="true si ninguna talla visible tiene stock; siempre false si es bajo_pedido."
+    )
+    bajo_pedido: bool = Field(
+        description="true si se prepara al recibir el pedido: siempre está disponible."
+    )
 
     @field_serializer(
         "precio_desde",
@@ -322,6 +327,7 @@ class TiendaProductoCard(TiendaProductoBase):
                 "precio_normal_hasta": 29.95,
                 "en_rebaja": True,
                 "agotado": False,
+                "bajo_pedido": True,
                 "portada_url": "https://res.cloudinary.com/demo/image/upload/vestido.jpg",
                 "colores": [
                     {
@@ -359,6 +365,7 @@ class TiendaProductoDetalle(TiendaProductoBase):
                 "precio_normal_hasta": 29.95,
                 "en_rebaja": True,
                 "agotado": False,
+                "bajo_pedido": True,
                 "descripcion": "Vestido de tirantes con caída fluida.",
                 "cuidados": "Lavar a mano en agua fría.",
                 "composicion": "100 % poliéster",

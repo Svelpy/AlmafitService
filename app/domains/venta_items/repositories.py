@@ -16,12 +16,16 @@ from app.domains.venta_items.models import VentaItem
 
 @dataclass(frozen=True)
 class SkuParaVenta:
-    """Un SKU activo con los datos de su catálogo que se copian al snapshot del ítem."""
+    """
+    Un SKU activo con los datos de su catálogo que se copian al snapshot del ítem.
+    bajo_pedido es el de su producto: decide si la venta mueve stock.
+    """
 
     sku: Sku
     producto_nombre: str
     color_nombre: str
     talla_etiqueta: str
+    bajo_pedido: bool
 
 
 class VentaItemRepository:
@@ -49,7 +53,7 @@ class VentaItemRepository:
         if not sku_ids:
             return {}
         statement = (
-            select(Sku, Producto.nombre, Color.nombre, Talla.etiqueta)
+            select(Sku, Producto.nombre, Color.nombre, Talla.etiqueta, Producto.bajo_pedido)
             .join(ProductoColor, Sku.producto_color_id == ProductoColor.id)
             .join(Producto, ProductoColor.producto_id == Producto.id)
             .join(Color, ProductoColor.color_id == Color.id)
@@ -62,8 +66,8 @@ class VentaItemRepository:
 
         result = await self.db_session.execute(statement)
         return {
-            sku.id: SkuParaVenta(sku, producto_nombre, color_nombre, talla_etiqueta)
-            for sku, producto_nombre, color_nombre, talla_etiqueta in result.all()
+            sku.id: SkuParaVenta(sku, producto_nombre, color_nombre, talla_etiqueta, bajo_pedido)
+            for sku, producto_nombre, color_nombre, talla_etiqueta, bajo_pedido in result.all()
         }
 
     def add(self, item: VentaItem) -> None:

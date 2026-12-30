@@ -371,7 +371,16 @@ class SkuService:
         )
 
         items = []
-        for sku, row_producto_id, producto_nombre, row_color_id, color_nombre, color_hex, talla in rows:
+        for (
+            sku,
+            row_producto_id,
+            producto_nombre,
+            row_color_id,
+            color_nombre,
+            color_hex,
+            talla,
+            bajo_pedido,
+        ) in rows:
             response = SkuResponse.model_validate(sku)
             items.append(
                 SkuInventarioItem(
@@ -383,6 +392,7 @@ class SkuService:
                     color_nombre=color_nombre,
                     color_codigo_hex=color_hex,
                     talla_etiqueta=talla,
+                    bajo_pedido=bajo_pedido,
                 )
             )
         return PaginatedResponse[SkuInventarioItem](

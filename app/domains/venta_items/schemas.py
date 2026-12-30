@@ -72,6 +72,7 @@ class VentaItemResponse(BaseModel):
     color_nombre: str
     talla_etiqueta: str
     codigo_barras: str | None
+    bajo_pedido: bool
 
     @field_serializer(
         "precio_normal",
@@ -99,6 +100,7 @@ class VentaItemResponse(BaseModel):
                 "color_nombre": "Azul marino",
                 "talla_etiqueta": "M",
                 "codigo_barras": "8412345678905",
+                "bajo_pedido": True,
             }
         },
     )

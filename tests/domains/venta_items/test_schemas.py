@@ -53,6 +53,7 @@ def test_venta_item_response_serializa_importes_como_numero() -> None:
             color_nombre="Azul marino",
             talla_etiqueta="M",
             codigo_barras=None,
+            bajo_pedido=True,
         )
     )
 

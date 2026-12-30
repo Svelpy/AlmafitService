@@ -58,3 +58,6 @@ class VentaItem(BaseModel, table=True):
     color_nombre: str = Field(max_length=60, nullable=False)
     talla_etiqueta: str = Field(max_length=30, nullable=False)
     codigo_barras: str | None = Field(default=None, max_length=50, nullable=True)
+    # Copia de productos.bajo_pedido: si se prepara o sale del stock. Al confirmar se
+    # actualiza con el valor del producto en ese momento, que es el que decide.
+    bajo_pedido: bool = Field(default=False, nullable=False)

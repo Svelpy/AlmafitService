@@ -133,5 +133,16 @@ class MovimientoInventarioRepository:
         )
         return [tuple(row) for row in result.all()]
 
+    async def list_sku_ids_by_venta(self, venta_id: UUID) -> set[UUID]:
+        """SKUs cuyo stock descontó esa venta: los que tienen un movimiento VENTA suyo."""
+        result = await self.db_session.execute(
+            select(MovimientoInventario.sku_id).where(
+                MovimientoInventario.venta_id == venta_id,
+                MovimientoInventario.tipo == TipoMovimiento.VENTA,
+                MovimientoInventario.is_deleted.is_(False),
+            )
+        )
+        return set(result.scalars().all())
+
     def add(self, movimiento: MovimientoInventario) -> None:
         self.db_session.add(movimiento)

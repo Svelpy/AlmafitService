@@ -86,6 +86,8 @@ async def list_productos(
         "colores con sus imágenes y SKUs. Si falla cualquier parte, no se guarda "
         "nada. Las imágenes se suben antes con POST /imagenes/uploads y aquí se "
         "envía su url. Sin categoria_ids ni colores crea solo el producto. "
+        "Con bajo_pedido=true, el valor por defecto, sus SKUs se venden sin validar "
+        "ni descontar stock; con false, controlan stock. "
         "Responde la ficha completa, igual que GET /productos/{id}."
     ),
     responses=_error_responses(401, 403, 409, 422, 500),

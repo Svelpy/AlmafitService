@@ -119,7 +119,8 @@ async def get_navegacion(
         "los agotados también se listan, con agotado en true. color_id y talla_id "
         "se repiten para elegir varios (?color_id=a&color_id=b). Los filtros de "
         "color, talla, disponible, en_rebaja y precio se cumplen en una misma "
-        "talla: negro y M con disponible=true exige un negro en M con stock. El "
+        "talla: negro y M con disponible=true exige un negro en M con stock. Los "
+        "productos bajo_pedido siempre están disponibles. El "
         "precio es el vigente hoy. Los productos asignados a una subcategoría "
         "oculta no aparecen al filtrar por su categoría padre."
     ),
@@ -143,7 +144,7 @@ async def list_productos(
     talla_id: Annotated[list[UUID] | None, Query(max_length=30)] = None,
     disponible: Annotated[
         bool | None,
-        Query(description="true: solo con stock; false: solo agotados."),
+        Query(description="true: solo con stock o bajo pedido; false: solo agotados."),
     ] = None,
     en_rebaja: Annotated[bool | None, Query()] = None,
     precio_min: Annotated[Decimal | None, Query(ge=0, max_digits=10, decimal_places=2)] = None,

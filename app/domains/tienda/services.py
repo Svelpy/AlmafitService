@@ -72,14 +72,21 @@ def _slug_producto(nombre: str) -> str:
     return generate_slug(nombre) or "producto"
 
 
-def _precio_sku(precio: dict[str, Any], stock: dict[str, Any], today: date) -> _PrecioSku:
+def _precio_sku(
+    precio: dict[str, Any],
+    stock: dict[str, Any],
+    today: date,
+    *,
+    bajo_pedido: bool,
+) -> _PrecioSku:
+    """Un SKU de un producto bajo pedido está siempre disponible, sin importar su stock."""
     sku_precio = SkuPrecio.model_validate(precio)
     vigente = SkuService.precio_vigente(sku_precio, today)
     return _PrecioSku(
         normal=sku_precio.normal,
         vigente=vigente,
         rebaja_hasta=sku_precio.rebaja_hasta if vigente < sku_precio.normal else None,
-        disponible=int(stock.get("cantidad", 0)) > 0,
+        disponible=bajo_pedido or int(stock.get("cantidad", 0)) > 0,
     )
 
 
@@ -97,6 +104,7 @@ def _campos_comunes(producto: Producto, precios: list[_PrecioSku]) -> dict[str, 
         "precio_normal_hasta": max(normales),
         "en_rebaja": any(precio.en_rebaja for precio in precios),
         "agotado": not any(precio.disponible for precio in precios),
+        "bajo_pedido": producto.bajo_pedido,
     }
 
 
@@ -243,9 +251,12 @@ class TiendaService:
             colores_por_producto[producto_id].append(
                 TiendaColor(id=color_id, nombre=nombre, codigo_hex=codigo_hex)
             )
+        bajo_pedido = {producto.id: producto.bajo_pedido for producto in productos}
         precios: dict[UUID, list[_PrecioSku]] = defaultdict(list)
         for producto_id, precio, stock in skus:
-            precios[producto_id].append(_precio_sku(precio, stock, today))
+            precios[producto_id].append(
+                _precio_sku(precio, stock, today, bajo_pedido=bajo_pedido[producto_id])
+            )
         portada_por_producto = dict(portadas)
 
         return PaginatedResponse[TiendaProductoCard](
@@ -266,8 +277,8 @@ class TiendaService:
         )
 
     @staticmethod
-    def _sku(sku: Sku, today: date) -> tuple[TiendaSku, _PrecioSku]:
-        precio = _precio_sku(sku.precio, sku.stock, today)
+    def _sku(sku: Sku, today: date, *, bajo_pedido: bool) -> tuple[TiendaSku, _PrecioSku]:
+        precio = _precio_sku(sku.precio, sku.stock, today, bajo_pedido=bajo_pedido)
         return (
             TiendaSku(
                 id=sku.id,
@@ -302,7 +313,10 @@ class TiendaService:
         for producto_color in producto.colores:
             if not producto_color.skus:
                 continue
-            skus = [cls._sku(sku, today) for sku in producto_color.skus]
+            skus = [
+                cls._sku(sku, today, bajo_pedido=producto.bajo_pedido)
+                for sku in producto_color.skus
+            ]
             precios.extend(precio for _, precio in skus)
             colores.append(
                 TiendaProductoColor(

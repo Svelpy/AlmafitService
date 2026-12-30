@@ -41,6 +41,7 @@ def _sku_venta(
     cantidad: int = 10,
     nombre: str = "Camisa Oxford",
     costo: str = "12.50",
+    bajo_pedido: bool = False,
 ) -> SkuParaVenta:
     sku = Sku(
         producto_color_id=uuid4(),
@@ -54,7 +55,7 @@ def _sku_venta(
         stock={"cantidad": cantidad, "minimo": 2, "actualizado": None},
         costo=Decimal(costo),
     )
-    return SkuParaVenta(sku, nombre, "Azul marino", "M")
+    return SkuParaVenta(sku, nombre, "Azul marino", "M", bajo_pedido)
 
 
 def _item(sku_venta: SkuParaVenta, venta: Venta, cantidad: int = 1) -> VentaItem:
@@ -71,6 +72,7 @@ def _item(sku_venta: SkuParaVenta, venta: Venta, cantidad: int = 1) -> VentaItem
         color_nombre=sku_venta.color_nombre,
         talla_etiqueta=sku_venta.talla_etiqueta,
         codigo_barras=sku_venta.sku.codigo_barras,
+        bajo_pedido=sku_venta.bajo_pedido,
     )
 
 
@@ -98,7 +100,11 @@ def _repos(
     *,
     skus: dict[UUID, SkuParaVenta],
     venta: Venta | None = None,
+    descontados: set[UUID] | None = None,
 ) -> Iterator[dict[str, MagicMock]]:
+    """descontados: SKUs con movimiento VENTA de la venta; por defecto, todos los suyos."""
+    if descontados is None:
+        descontados = {item.sku_id for item in venta.items} if venta is not None else set()
     with (
         patch.object(
             VentaItemRepository,
@@ -110,6 +116,11 @@ def _repos(
         patch.object(VentaRepository, "add") as add_venta,
         patch.object(VentaPagoRepository, "add") as add_pago,
         patch.object(MovimientoInventarioRepository, "add") as add_movimiento,
+        patch.object(
+            MovimientoInventarioRepository,
+            "list_sku_ids_by_venta",
+            new=AsyncMock(return_value=descontados),
+        ),
         patch.object(VentaRepository, "get_by_id", new=AsyncMock(return_value=venta)) as get_by_id,
         patch.object(VentaService, "_reload", new=AsyncMock(side_effect=lambda s, venta_id, a: venta_id)),
     ):
@@ -361,7 +372,7 @@ async def test_replace_items_por_defecto_conserva_el_precio_ofrecido() -> None:
     [item_camisa] = venta.items
     # Después la camisa sube a 100 y cambia de nombre; se añaden unas medias.
     camisa.sku.precio = {"normal": 100, "rebajado": None, "rebaja_hasta": None}
-    camisa = SkuParaVenta(camisa.sku, "Camisa Oxford slim", "Azul marino", "M")
+    camisa = SkuParaVenta(camisa.sku, "Camisa Oxford slim", "Azul marino", "M", False)
     medias = _sku_venta(normal=20, nombre="Medias")
     actor = _actor()
     data = VentaItemsUpdate.model_validate(
@@ -669,7 +680,7 @@ async def test_confirmar_cobra_el_precio_y_los_nombres_del_dia() -> None:
     venta.total = venta.subtotal - venta.descuento
     # Antes de confirmar entra una rebaja y se corrige el nombre del producto.
     camisa.sku.precio = {"normal": 100, "rebajado": 80, "rebaja_hasta": None}
-    camisa = SkuParaVenta(camisa.sku, "Camisa Oxford slim", "Azul marino", "M")
+    camisa = SkuParaVenta(camisa.sku, "Camisa Oxford slim", "Azul marino", "M", False)
     actor = _actor()
 
     await _confirmar(venta, camisa, actor=actor, pagos=(_pago("150"),))
@@ -951,3 +962,141 @@ def test_resumen_tiene_un_campo_por_cada_metodo_de_pago() -> None:
     confirmada = resumen.confirmada.model_dump()
     assert {metodo.value.lower() for metodo in MetodoPago} == set(confirmada) - {"total"}
     assert sum(valor for campo, valor in confirmada.items() if campo != "total") == resumen.confirmada.total
+
+
+# ---------------------------------------------------------------- bajo pedido
+
+
+@pytest.mark.asyncio
+async def test_create_confirmada_bajo_pedido_vende_sin_stock_y_guarda_el_costo() -> None:
+    kefir = _sku_venta(normal=20, cantidad=0, costo="8.50", nombre="Kéfir", bajo_pedido=True)
+    data = VentaCreate.model_validate(
+        {"items": [{"sku_id": str(kefir.sku.id), "cantidad": 3}], "pagos": [_pago("60")]}
+    )
+
+    with _repos(skus={kefir.sku.id: kefir}) as repos:
+        await VentaService.create(_session(), data, _actor(), get_settings())
+
+    [item] = _added_items(repos)
+    assert repos["add_venta"].call_args.args[0].estado == EstadoVenta.CONFIRMADA
+    # La rentabilidad usa este costo aunque no haya movimiento de kardex.
+    assert item.costo_unitario == Decimal("8.50")
+    assert kefir.sku.stock["cantidad"] == 0
+    repos["add_movimiento"].assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_confirmar_mixta_solo_descuenta_lo_que_controla_stock() -> None:
+    kefir = _sku_venta(normal=20, cantidad=0, costo="8.50", nombre="Kéfir", bajo_pedido=True)
+    granola = _sku_venta(normal=30, cantidad=5, costo="12", nombre="Granola")
+    venta = _venta(EstadoVenta.PENDIENTE, (kefir, 2), (granola, 1))
+
+    with _repos(skus={kefir.sku.id: kefir, granola.sku.id: granola}, venta=venta) as repos:
+        await VentaService.confirmar(
+            _session(), venta.id, _confirmacion(_pago("70")), _actor(), get_settings()
+        )
+
+    [movimiento] = _added_movimientos(repos)
+    assert (movimiento.sku_id, movimiento.cantidad) == (granola.sku.id, -1)
+    assert (kefir.sku.stock["cantidad"], granola.sku.stock["cantidad"]) == (0, 4)
+    assert [item.costo_unitario for item in venta.items] == [Decimal("8.50"), Decimal("12")]
+
+
+@pytest.mark.asyncio
+async def test_confirmar_mixta_sin_stock_del_otro_producto_no_guarda_nada() -> None:
+    kefir = _sku_venta(normal=20, cantidad=0, nombre="Kéfir", bajo_pedido=True)
+    granola = _sku_venta(normal=30, cantidad=0, nombre="Granola")
+    venta = _venta(EstadoVenta.PENDIENTE, (kefir, 1), (granola, 1))
+
+    with (
+        _repos(skus={kefir.sku.id: kefir, granola.sku.id: granola}, venta=venta) as repos,
+        pytest.raises(AppException) as error,
+    ):
+        await VentaService.confirmar(
+            _session(), venta.id, _confirmacion(_pago("50")), _actor(), get_settings()
+        )
+
+    assert error.value.status_code == 409
+    assert "Granola" in error.value.message and "Kéfir" not in error.value.message
+    repos["add_movimiento"].assert_not_called()
+
+
+@pytest.mark.parametrize("sigue_bajo_pedido", [True, False])
+@pytest.mark.asyncio
+async def test_anular_bajo_pedido_no_devuelve_stock_que_nunca_salio(sigue_bajo_pedido: bool) -> None:
+    # Con False, la opción se quitó después de vender: tampoco se inventa stock.
+    kefir = _sku_venta(cantidad=0, nombre="Kéfir", bajo_pedido=sigue_bajo_pedido)
+    venta = _venta(EstadoVenta.CONFIRMADA, (kefir, 2))
+
+    with _repos(skus={kefir.sku.id: kefir}, venta=venta, descontados=set()) as repos:
+        await VentaService.cancelar(_session(), venta.id, _actor(Role.OWNER))
+
+    assert venta.estado == EstadoVenta.CANCELADA
+    assert kefir.sku.stock["cantidad"] == 0
+    repos["add_movimiento"].assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_anular_devuelve_lo_descontado_aunque_ahora_sea_bajo_pedido() -> None:
+    kefir = _sku_venta(cantidad=3, nombre="Kéfir", bajo_pedido=True)
+    venta = _venta(EstadoVenta.CONFIRMADA, (kefir, 2))
+
+    with _repos(skus={kefir.sku.id: kefir}, venta=venta, descontados={kefir.sku.id}) as repos:
+        await VentaService.cancelar(_session(), venta.id, _actor(Role.OWNER))
+
+    [movimiento] = _added_movimientos(repos)
+    assert (movimiento.tipo, movimiento.cantidad) == (TipoMovimiento.ANULACION, 2)
+    assert kefir.sku.stock["cantidad"] == 5
+
+
+@pytest.mark.asyncio
+async def test_create_guarda_fecha_de_entrega_y_copia_bajo_pedido_en_cada_linea() -> None:
+    kefir = _sku_venta(cantidad=0, nombre="Kéfir", bajo_pedido=True)
+    granola = _sku_venta(nombre="Granola")
+    data = VentaCreate.model_validate(
+        {
+            "fecha_entrega": "2026-12-31",
+            "items": [{"sku_id": str(s.sku.id), "cantidad": 1} for s in (kefir, granola)],
+        }
+    )
+
+    with _repos(skus={kefir.sku.id: kefir, granola.sku.id: granola}) as repos:
+        await VentaService.create(_session(), data, _actor(), get_settings())
+
+    venta = repos["add_venta"].call_args.args[0]
+    assert venta.fecha_entrega.isoformat() == "2026-12-31"
+    assert [item.bajo_pedido for item in _added_items(repos)] == [True, False]
+
+
+@pytest.mark.asyncio
+async def test_replace_items_cambia_la_fecha_y_actualiza_bajo_pedido_sin_tocar_el_precio() -> None:
+    kefir = _sku_venta(normal=20, nombre="Kéfir", bajo_pedido=True)
+    venta = _venta(EstadoVenta.PENDIENTE, (kefir, 1))
+    venta.items[0].bajo_pedido = False
+    kefir.sku.precio = {"normal": 25, "rebajado": None, "rebaja_hasta": None}
+    data = VentaItemsUpdate.model_validate(
+        {"fecha_entrega": "2027-01-02", "items": [{"sku_id": str(kefir.sku.id), "cantidad": 1}]}
+    )
+
+    with _repos(skus={kefir.sku.id: kefir}, venta=venta):
+        await VentaService.replace_items(_session(), venta.id, data, _actor(), get_settings())
+
+    assert venta.fecha_entrega.isoformat() == "2027-01-02"
+    assert venta.items[0].bajo_pedido is True
+    assert venta.items[0].precio_unitario == Decimal("20")
+
+
+@pytest.mark.parametrize("bajo_pedido", [True, False])
+@pytest.mark.asyncio
+async def test_confirmar_deja_en_la_linea_la_regla_vigente_del_producto(bajo_pedido: bool) -> None:
+    kefir = _sku_venta(normal=20, cantidad=5, nombre="Kéfir", bajo_pedido=bajo_pedido)
+    venta = _venta(EstadoVenta.PENDIENTE, (kefir, 1))
+    venta.items[0].bajo_pedido = not bajo_pedido  # cambió mientras estaba pendiente
+
+    with _repos(skus={kefir.sku.id: kefir}, venta=venta):
+        await VentaService.confirmar(
+            _session(), venta.id, _confirmacion(_pago("20")), _actor(), get_settings()
+        )
+
+    assert venta.items[0].bajo_pedido is bajo_pedido
+    assert kefir.sku.stock["cantidad"] == (5 if bajo_pedido else 4)

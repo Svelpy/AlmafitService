@@ -143,6 +143,11 @@ class MovimientoInventarioService:
         MovimientoInventarioRepository(db_session).add(movimiento)
         return movimiento
 
+    @staticmethod
+    async def skus_descontados(db_session: AsyncSession, venta_id: UUID) -> set[UUID]:
+        """SKUs cuyo stock descontó esa venta; los de productos bajo pedido no figuran."""
+        return await MovimientoInventarioRepository(db_session).list_sku_ids_by_venta(venta_id)
+
     # ------------------------------------------------------------------ lectura
 
     @staticmethod
@@ -283,7 +288,7 @@ class MovimientoInventarioService:
             color_id=color_id,
         )
         items = []
-        for sku, producto_id_row, producto_nombre, _, color_nombre, _, talla in rows:
+        for sku, producto_id_row, producto_nombre, _, color_nombre, _, talla, _ in rows:
             cantidad = int(sku.stock.get("cantidad", 0))
             costo = Decimal(sku.costo)
             items.append(

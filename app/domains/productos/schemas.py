@@ -11,12 +11,19 @@ from app.shared.services.validators import validator_boolean, validator_non_empt
 
 
 class ProductoCreate(BaseModel):
+    """
+    bajo_pedido marca un producto que se prepara al recibir el pedido: sus SKUs
+    se venden sin validar ni descontar stock, al costo guardado en cada SKU. Es
+    el valor por defecto; con false, el producto controla stock.
+    """
+
     seccion_id: UUID = Field(...)
     nombre: str = Field(..., min_length=1, max_length=200)
     descripcion: str | None = Field(default=None, min_length=1)
     cuidados: str | None = Field(default=None, min_length=1)
     composicion: str | None = Field(default=None, min_length=1)
     is_visible: bool = Field(default=True)
+    bajo_pedido: bool = Field(default=True)
 
     @field_validator("nombre", mode="before")
     @classmethod
@@ -39,6 +46,13 @@ class ProductoCreate(BaseModel):
             raise ValueError("La visibilidad no puede ser null.")
         return validator_boolean(value)
 
+    @field_validator("bajo_pedido", mode="before")
+    @classmethod
+    def validate_bajo_pedido(cls, value: object) -> bool:
+        if value is None:
+            raise ValueError("El campo bajo pedido no puede ser null.")
+        return validator_boolean(value)
+
     model_config = ConfigDict(
         extra="forbid",
         json_schema_extra={
@@ -49,6 +63,7 @@ class ProductoCreate(BaseModel):
                 "cuidados": "Lavar a máquina a 30 °C. No usar secadora.",
                 "composicion": "100 % algodón",
                 "is_visible": False,
+                "bajo_pedido": True,
             }
         },
     )
@@ -127,6 +142,7 @@ class ProductoUpdate(BaseModel):
     cuidados: str | None = Field(default=None, min_length=1)
     composicion: str | None = Field(default=None, min_length=1)
     is_visible: bool | None = Field(default=None)
+    bajo_pedido: bool | None = Field(default=None)
     categoria_ids: list[UUID] | None = Field(default=None, max_length=100)
 
     @field_validator("seccion_id")
@@ -157,6 +173,13 @@ class ProductoUpdate(BaseModel):
             raise ValueError("La visibilidad no puede ser null.")
         return validator_boolean(value)
 
+    @field_validator("bajo_pedido", mode="before")
+    @classmethod
+    def validate_bajo_pedido(cls, value: object) -> bool:
+        if value is None:
+            raise ValueError("El campo bajo pedido no puede ser null.")
+        return validator_boolean(value)
+
     @field_validator("categoria_ids", mode="before")
     @classmethod
     def validate_categoria_ids_not_null(cls, value: object) -> object:
@@ -180,6 +203,7 @@ class ProductoUpdate(BaseModel):
                 "cuidados": "Lavar a máquina a 30 °C. No usar secadora.",
                 "composicion": "100 % algodón",
                 "is_visible": True,
+                "bajo_pedido": True,
                 "categoria_ids": ["44444444-4444-4444-8444-444444444444"],
             }
         },
@@ -194,6 +218,7 @@ class ProductoResponse(BaseModel):
     cuidados: str | None
     composicion: str | None
     is_visible: bool
+    bajo_pedido: bool
     created_at: datetime
     updated_at: datetime
 
@@ -208,6 +233,7 @@ class ProductoResponse(BaseModel):
                 "cuidados": "Lavar a máquina a 30 °C. No usar secadora.",
                 "composicion": "100 % algodón",
                 "is_visible": True,
+                "bajo_pedido": True,
                 "created_at": "2026-10-29T14:30:00Z",
                 "updated_at": "2026-10-29T15:00:00Z",
             }
@@ -233,6 +259,7 @@ class ProductoResponseAudit(ProductoResponse):
                 "cuidados": "Lavar a máquina a 30 °C. No usar secadora.",
                 "composicion": "100 % algodón",
                 "is_visible": True,
+                "bajo_pedido": True,
                 "created_at": "2026-10-29T14:30:00Z",
                 "created_by": "22222222-2222-4222-8222-222222222222",
                 "updated_at": "2026-10-29T15:00:00Z",

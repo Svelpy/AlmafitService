@@ -304,6 +304,8 @@ class SkuInventarioItem(SkuResponse):
 
     precio_vigente es el precio que se cobra hoy: el rebajado mientras la rebaja
     esté vigente (rebaja_hasta incluido o sin fecha) y, si no, el normal.
+
+    bajo_pedido es el de su producto: si es true, se vende aunque no tenga stock.
     """
 
     precio_vigente: Decimal
@@ -313,6 +315,7 @@ class SkuInventarioItem(SkuResponse):
     color_nombre: str
     color_codigo_hex: str
     talla_etiqueta: str
+    bajo_pedido: bool
 
     @field_serializer("precio_vigente", when_used="json")
     def serialize_precio_vigente(self, value: Decimal) -> float:
@@ -329,6 +332,7 @@ class SkuInventarioItem(SkuResponse):
                 "color_nombre": "Azul marino",
                 "color_codigo_hex": "#1E3A8A",
                 "talla_etiqueta": "M",
+                "bajo_pedido": True,
             }
         },
     )

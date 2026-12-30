@@ -515,3 +515,18 @@ async def test_resumen_agrega_precios_vigentes_stock_colores_y_portada() -> None
     assert (vacio.portada_url, vacio.precio_desde, vacio.stock_total, vacio.colores) == (
         None, None, 0, [],
     )
+
+
+@pytest.mark.asyncio
+async def test_update_desactiva_bajo_pedido() -> None:
+    producto = _producto()
+
+    with (
+        patch.object(ProductoService, "get", new=AsyncMock(return_value=producto)),
+        patch.object(ProductoService, "get_detail", new=AsyncMock(return_value=producto)),
+    ):
+        await ProductoService.update(
+            _session(), producto.id, ProductoUpdate(bajo_pedido=False), uuid4(), MagicMock()
+        )
+
+    assert producto.bajo_pedido is False

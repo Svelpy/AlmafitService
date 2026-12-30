@@ -4,6 +4,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.dialects import postgresql
 
 from app.domains.categorias.models import Categoria
 from app.domains.categorias.schemas import CategoriaArbolSeccion, CategoriaResponse
@@ -159,7 +160,7 @@ async def test_listar_rechaza_precio_min_mayor_que_max() -> None:
 
 @pytest.mark.asyncio
 async def test_listar_arma_tarjeta_con_precios_vigentes_y_agotado() -> None:
-    producto = Producto(id=uuid4(), seccion_id=uuid4(), nombre="Vestido Ágil")
+    producto = Producto(id=uuid4(), seccion_id=uuid4(), nombre="Vestido Ágil", bajo_pedido=False)
     negro_id = uuid4()
     rows = (
         [(producto.id, negro_id, "Negro", "#000000")],
@@ -196,7 +197,7 @@ async def test_listar_arma_tarjeta_con_precios_vigentes_y_agotado() -> None:
 
 def _producto_con_colores() -> tuple[Producto, ProductoColor, ProductoColor]:
     seccion = Seccion(id=uuid4(), nombre="Mujer", slug="mujer")
-    producto = Producto(id=uuid4(), seccion_id=seccion.id, nombre="Vestido")
+    producto = Producto(id=uuid4(), seccion_id=seccion.id, nombre="Vestido", bajo_pedido=False)
     producto.seccion = seccion
     producto.categorias = []
     talla = Talla(id=uuid4(), etiqueta="M")
@@ -293,3 +294,68 @@ async def test_filtros_convierte_filas() -> None:
     assert [color.id for color in filtros.colores] == [color_id]
     assert [talla.id for talla in filtros.tallas] == [talla_id]
     assert (filtros.precio_min, filtros.precio_max, filtros.hay_rebajas) == (Decimal("10"), Decimal("90"), True)
+
+
+# ---------------------------------------------------------------- bajo pedido
+
+
+@pytest.mark.asyncio
+async def test_listar_bajo_pedido_sin_stock_no_esta_agotado() -> None:
+    kefir = Producto(id=uuid4(), seccion_id=uuid4(), nombre="Kéfir")
+    granola = Producto(id=uuid4(), seccion_id=uuid4(), nombre="Granola", bajo_pedido=False)
+    rows = ([], [(kefir.id, _precio(20), _stock(0)), (granola.id, _precio(30), _stock(0))], [])
+
+    with (
+        patch.object(SkuService, "local_today", return_value=HOY),
+        patch.object(
+            TiendaRepository, "find_productos", new=AsyncMock(return_value=([kefir, granola], 2))
+        ),
+        patch.object(TiendaRepository, "list_resumen_rows", new=AsyncMock(return_value=rows)),
+    ):
+        page = await TiendaService.listar_productos(MagicMock(), MagicMock())
+
+    assert [(card.nombre, card.bajo_pedido, card.agotado) for card in page.data] == [
+        ("Kéfir", True, False),
+        ("Granola", False, True),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_ficha_bajo_pedido_sin_stock_esta_disponible() -> None:
+    producto, con_tallas, _ = _producto_con_colores()
+    producto.bajo_pedido = True
+    con_tallas.skus[0].stock = _stock(0)
+    arbol, seccion_id, _ = _arbol()
+    producto.seccion_id = seccion_id
+
+    with (
+        patch.object(SkuService, "local_today", return_value=HOY),
+        patch.object(TiendaRepository, "get_producto", new=AsyncMock(return_value=producto)),
+        patch.object(CategoriaService, "arbol", new=AsyncMock(return_value=arbol)),
+    ):
+        ficha = await TiendaService.get_producto(MagicMock(), MagicMock(), producto.id)
+
+    assert (ficha.bajo_pedido, ficha.agotado, ficha.colores[0].agotado) == (True, False, False)
+    assert ficha.colores[0].skus[0].disponible is True
+
+
+@pytest.mark.parametrize(
+    ("disponible", "condicion"),
+    [(True, "productos.bajo_pedido IS true OR"), (False, "productos.bajo_pedido IS false AND")],
+)
+@pytest.mark.asyncio
+async def test_filtro_disponible_cuenta_los_productos_bajo_pedido(disponible: bool, condicion: str) -> None:
+    session = MagicMock()
+    result = MagicMock(scalar_one=lambda: 0)
+    result.scalars.return_value.all.return_value = []
+    session.execute = AsyncMock(return_value=result)
+
+    await TiendaRepository(session).find_productos(
+        offset=0, limit=20, today=HOY, orden=OrdenTienda.NOVEDADES, disponible=disponible
+    )
+
+    for call in session.execute.await_args_list:
+        sql = str(call.args[0].compile(dialect=postgresql.dialect()))
+        assert condicion in sql
+        # El EXISTS usa el producto de la consulta exterior, no un producto cualquiera.
+        assert sql.count("FROM public.productos") == 1
